@@ -110,7 +110,7 @@ export default function App() {
         if (error) throw error
         let nextProfile = data as Profile | null
         if (!nextProfile) {
-          const created = await client.from('profiles').insert({ id: nextUser.id, display_name: nextUser.user_metadata.full_name ?? nextUser.email?.split('@')[0] ?? '' }).select('*').single()
+          const created = await client.from('profiles').insert({ id: nextUser.id, display_name: nextUser.user_metadata.display_name ?? nextUser.user_metadata.full_name ?? nextUser.email?.split('@')[0] ?? '' }).select('*').single()
           if (created.error) throw created.error
           nextProfile = created.data as Profile
         }
@@ -316,13 +316,69 @@ function SetupScreen() {
   return <main className="setup-screen"><a className="brand" href="/"><span className="brand-mark">s.</span><span>split<span className="brand-light">Dumb</span></span></a><div className="setup-card"><span className="setup-icon"><Settings size={22} /></span><span className="eyebrow">ONE QUICK SETUP</span><h1>Connect your ledger.</h1><p>splitDumb keeps group data in your Supabase project. Add your project URL and anon key to the local environment, then restart Vite.</p><div className="env-lines"><code>VITE_SUPABASE_URL=https://...</code><code>VITE_SUPABASE_ANON_KEY=...</code></div><a href="https://supabase.com/dashboard" target="_blank" rel="noreferrer" className="primary-button">Open Supabase <ArrowRight size={15} /></a></div><p className="setup-foot"><ShieldCheck size={14} /> Your own database. No ads. No data resale.</p></main>
 }
 function AuthScreen({ email, setEmail, busy, setBusy, tell }: { email: string; setEmail: (value: string) => void; busy: boolean; setBusy: (value: boolean) => void; tell: (text: string, error?: boolean) => void }) {
-  const [sent, setSent] = useState(false)
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin')
+  const [displayName, setDisplayName] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
   const redirectUrl = `${window.location.origin}${import.meta.env.BASE_URL}`
-  const sendLink = async (event: FormEvent) => { event.preventDefault(); if (!supabase) return; setBusy(true); const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: redirectUrl } }); setBusy(false); if (error) tell(error.message, true); else setSent(true) }
-  const google = async () => { if (!supabase) return; setBusy(true); const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirectUrl } }); if (error) { tell(error.message, true); setBusy(false) } }
+
+  const google = async () => {
+    if (!supabase) return
+    setBusy(true)
+    setError('')
+    const { error: authError } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirectUrl } })
+    if (authError) { setError('Google sign-in didn’t complete. Please try again.'); tell(authError.message, true); setBusy(false) }
+  }
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!supabase) return
+    setError('')
+    setMessage('')
+    if (mode === 'signup' && password.length < 8) {
+      setError('Choose a password with at least 8 characters.')
+      return
+    }
+    setBusy(true)
+    try {
+      if (mode === 'signin') {
+        const { error: authError } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+        if (authError) {
+          const message = authError.message.toLowerCase()
+          setError(message.includes('invalid login credentials') || message.includes('invalid credentials')
+            ? 'That email and password don’t match. Check them and try again.'
+            : authError.message)
+        }
+      } else {
+        const { data, error: authError } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { emailRedirectTo: redirectUrl, data: { display_name: displayName.trim() } },
+        })
+        if (authError) {
+          const message = authError.message.toLowerCase()
+          setError(message.includes('password') && (message.includes('short') || message.includes('least'))
+            ? 'Choose a longer password and try again.'
+            : authError.message)
+        } else if (data.session) {
+          setMessage('Your account is ready. Taking you to your groups…')
+        } else {
+          setMessage('Account created. Check your inbox to confirm your email, then sign in.')
+          setMode('signin')
+          setPassword('')
+        }
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Something went wrong. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return <main className="auth-screen"><div className="auth-aside"><a className="brand" href={import.meta.env.BASE_URL}>
     <span className="brand-mark">s.</span><span>split<span className="brand-light">Dumb</span></span>
-  </a><div className="auth-statement"><span className="eyebrow">GOOD TIMES, CLEAR TABS</span><h1>Friends first.<br /><em>Maths sorted.</em></h1><p>A lighter way to split trips, dinners, rent and everything in between.</p><div className="auth-aside-note"><span>FREE FOREVER</span><span>NO ADS, NO NOISE</span><span>INR, BY DEFAULT</span></div></div><div className="auth-aside-doodle">01 <span>∞</span> 02</div></div><section className="auth-form-side"><div className="auth-form-wrap"><span className="eyebrow">YOUR ACCOUNT, YOUR CALL</span><h2>{sent ? 'Check your inbox.' : 'Welcome to the group.'}</h2><p>{sent ? `We sent a sign-in link to ${email}. It’s safe to close this tab after you’re in.` : 'Sign in to pick up where the good times left off.'}</p>{!sent && <><button className="oauth-button" onClick={() => void google()} disabled={busy}><span className="google-glyph">G</span> Continue with Google</button><div className="form-divider"><span />or use email<span /></div><form onSubmit={(event) => void sendLink(event)}><label htmlFor="auth-email">Email address</label><input id="auth-email" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} /><button className="primary-button full-button" disabled={busy}>{busy ? 'Sending link…' : 'Email me a sign-in link'} <ArrowRight size={16} /></button></form></>}<small className="auth-privacy"><ShieldCheck size={14} /> No passwords to remember. No ads, ever.</small></div></section></main>
+  </a><div className="auth-statement"><span className="eyebrow">GOOD TIMES, CLEAR TABS</span><h1>Friends first.<br /><em>Maths sorted.</em></h1><p>A lighter way to split trips, dinners, rent and everything in between.</p><div className="auth-aside-note"><span>FREE FOREVER</span><span>NO ADS, NO NOISE</span><span>INR, BY DEFAULT</span></div></div><div className="auth-aside-doodle">01 <span>∞</span> 02</div></div><section className="auth-form-side"><div className="auth-form-wrap"><span className="eyebrow">YOUR ACCOUNT, YOUR CALL</span><h2>{mode === 'signin' ? 'Welcome to the group.' : 'Make yourself at home.'}</h2><p>{mode === 'signin' ? 'Sign in to pick up where the good times left off.' : 'A name, an email, and you’re in.'}</p><button className="oauth-button" onClick={() => void google()} disabled={busy}><span className="google-glyph">G</span> Continue with Google</button><div className="form-divider"><span />or use email<span /></div><form onSubmit={(event) => void submit(event)}>{mode === 'signup' && <><label htmlFor="auth-display-name">Display name</label><input id="auth-display-name" autoComplete="name" required maxLength={70} placeholder="What should friends call you?" value={displayName} onChange={(event) => setDisplayName(event.target.value)} /> </>}<label htmlFor="auth-email">Email address</label><input id="auth-email" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} /><label htmlFor="auth-password">Password</label><input id="auth-password" type="password" autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} required placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'} value={password} onChange={(event) => setPassword(event.target.value)} />{error && <p className="form-error auth-inline-message" role="alert">{error}</p>}{message && <p className="auth-success-message" role="status">{message}</p>}<button className="primary-button full-button" disabled={busy}>{busy ? (mode === 'signin' ? 'Signing in…' : 'Creating account…') : mode === 'signin' ? 'Sign in' : 'Create account'} <ArrowRight size={16} /></button><button type="button" className="auth-mode-toggle" onClick={() => { setMode((current) => current === 'signin' ? 'signup' : 'signin'); setError(''); setMessage('') }}>{mode === 'signin' ? 'New to splitDumb? Create an account' : 'Already have an account? Sign in'}</button></form></div></section></main>
 }
 function ProfileSetup({ onSave, busy, setBusy }: { onSave: (name: string, upi: string) => Promise<void>; busy: boolean; setBusy: (value: boolean) => void }) {
   const [name, setName] = useState('')
