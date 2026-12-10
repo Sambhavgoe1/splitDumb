@@ -1,0 +1,70 @@
+.delete-group-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 9px;
+  border: 0;
+  background: transparent;
+  padding: 3px 0;
+  color: #b65f50;
+  font-size: 9px;
+}
+
+.delete-group-button:hover {
+  color: #963f33;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.delete-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0 0 5px;
+  border: 1px solid #f0dfd8;
+  border-radius: 4px;
+  background: #fcf7f4;
+  padding: 11px;
+  color: #806b61;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.delete-warning svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: #b65f50;
+}
+
+.delete-warning strong {
+  color: #614f47;
+}
+
+.danger-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 39px;
+  border: 1px solid #b65f50;
+  border-radius: 5px;
+  background: #b65f50;
+  padding: 0 14px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.danger-button:hover:not(:disabled) {
+  border-color: #963f33;
+  background: #963f33;
+}
+
+.danger-button:disabled {
+  border-color: #d7aaa0;
+  background: #d7aaa0;
+}
+
+.full-button.danger-button {
+  margin-top: 5px;
+}

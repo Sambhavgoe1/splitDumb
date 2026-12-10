@@ -4,7 +4,7 @@ import type { User } from '@supabase/supabase-js'
 import {
   Activity, ArrowDownLeft, ArrowRight, BarChart3, Check, ChevronDown, CircleHelp,
   Download, Globe2, Home, LogOut, Plus, Receipt, Settings, ShieldCheck, Sparkles,
-  Wallet, X,
+  Trash2, Wallet, X,
 } from 'lucide-react'
 import { calculateBalances, formatINR, simplifyDebts } from './lib/finance'
 import { createInviteUrl, getPendingInvite, PENDING_INVITE_KEY } from './lib/invites'
@@ -33,7 +33,7 @@ export default function App() {
   const [settlements, setSettlements] = useState<Settlement[]>([])
   const [events, setEvents] = useState<ActivityEvent[]>([])
   const [view, setView] = useState<View>('overview')
-  const [modal, setModal] = useState<'group' | 'member' | 'expense' | 'settle' | null>(null)
+  const [modal, setModal] = useState<'group' | 'member' | 'expense' | 'settle' | 'profile' | 'delete-group' | null>(null)
   const [editing, setEditing] = useState<Expense | null>(null)
   const [settle, setSettle] = useState<{ from: Balance; to: Balance; amount: number } | null>(null)
   const [simplified, setSimplified] = useState(true)
@@ -69,8 +69,15 @@ export default function App() {
     const nextMembers = (memberResult.data ?? []) as GroupMember[]
     const userIds = nextMembers.flatMap((member) => member.user_id ? [member.user_id] : [])
     if (userIds.length) {
-      const { data: profiles } = await supabase.from('profiles').select('id, upi_id').in('id', userIds)
-      for (const member of nextMembers) member.upi_id = profiles?.find((item) => item.id === member.user_id)?.upi_id ?? null
+      const { data: profiles, error: profilesError } = await supabase.from('profiles').select('id, display_name, upi_id').in('id', userIds)
+      if (profilesError) throw profilesError
+      for (const member of nextMembers) {
+        const memberProfile = profiles?.find((item) => item.id === member.user_id)
+        if (memberProfile) {
+          member.display_name = memberProfile.display_name
+          member.upi_id = memberProfile.upi_id
+        }
+      }
     }
     const nextExpenses = (expenseResult.data ?? []) as Expense[]
     const expenseIds = nextExpenses.map((item) => item.id)
@@ -184,9 +191,14 @@ export default function App() {
 
   const saveProfile = async (name: string, upi: string) => {
     if (!supabase || !user) return
-    const { data, error } = await supabase.from('profiles').upsert({ id: user.id, display_name: name.trim(), upi_id: upi.trim() || null }).select('*').single()
+    const displayName = name.trim()
+    if (!displayName || displayName.length > 50) throw new Error('Display name must be between 1 and 50 characters.')
+    const { data, error } = await supabase.from('profiles').update({ display_name: displayName, upi_id: upi.trim() || null, updated_at: new Date().toISOString() }).eq('id', user.id).select('*').single()
     if (error) throw error
     setProfile(data as Profile)
+    setMembers((current) => current.map((member) => member.user_id === user.id ? { ...member, display_name: displayName, upi_id: upi.trim() || null } : member))
+    setModal(null)
+    tell('Profile updated.')
   }
   const createGroup = async (name: string, category: string, icon: string) => {
     if (!supabase || !user) return
@@ -204,6 +216,26 @@ export default function App() {
     setView('overview')
     setModal(null)
     tell('Your group is ready.')
+  }
+  const deleteGroup = async () => {
+    if (!supabase || !group || !user) return
+    const membership = members.find((member) => member.user_id === user.id)
+    if (membership?.role !== 'admin') throw new Error('Only a group admin can delete this group.')
+    const { error } = await supabase.from('groups').delete().eq('id', group.id)
+    if (error) throw error
+    const remainingGroups = groups.filter((item) => item.id !== group.id)
+    setGroups(remainingGroups)
+    setGroup(remainingGroups[0] ?? null)
+    setMembers([])
+    setExpenses([])
+    setPayers([])
+    setSplits([])
+    setItems([])
+    setSettlements([])
+    setEvents([])
+    setView('overview')
+    setModal(null)
+    tell('Group and its ledger were deleted.')
   }
   const addMember = async (name: string) => {
     if (!supabase || !group) return
@@ -279,6 +311,7 @@ export default function App() {
     void navigator.clipboard.writeText(createInviteUrl(window.location.origin, group.invite_code)).then(() => tell('Invite link copied.')).catch(() => tell('Could not access the clipboard.', true))
   }
   const signOut = async () => { await supabase?.auth.signOut() }
+  const currentMembership = members.find((member) => member.user_id === user?.id)
 
   if (!isSupabaseConfigured) return <SetupScreen />
   if (loading) return <div className="loading-screen"><span className="brand-mark">s.</span><span>Getting your ledger ready</span></div>
@@ -298,14 +331,14 @@ export default function App() {
       <div className="sidebar-spacer" /><div className="sidebar-bottom"><div className="profile-row"><span className="avatar">{profile.display_name.slice(0, 1).toUpperCase()}</span><div><strong>{profile.display_name}</strong><small>{profile.upi_id || user.email}</small></div><button title="Sign out" onClick={() => void signOut()}><LogOut size={16} /></button></div><div className="free-note"><ShieldCheck size={14} /> Ad-free, always.</div></div>
     </aside>
     <main className="main-area">
-      <header className="topbar"><div className="breadcrumb"><span>splitDumb</span><ArrowRight size={13} /><strong>{group?.name ?? 'Groups'}</strong></div><div className="topbar-actions">{group && <button className="icon-button" title="Copy group invite link" onClick={copyInvite}><Globe2 size={17} /></button>}{group && <button className="icon-button" title="Export group CSV" onClick={exportCsv}><Download size={17} /></button>}<button className="primary-button top-add" onClick={() => { if (!group) setModal('group'); else { setEditing(null); setModal('expense') } }}><Plus size={16} /> Add expense</button></div></header>
+      <header className="topbar"><div className="breadcrumb"><span>splitDumb</span><ArrowRight size={13} /><strong>{group?.name ?? 'Groups'}</strong></div><div className="topbar-actions"><button className="icon-button" title="Account settings" aria-label="Account settings" onClick={() => setModal('profile')}><Settings size={17} /></button>{group && <button className="icon-button" title="Copy group invite link" onClick={copyInvite}><Globe2 size={17} /></button>}{group && <button className="icon-button" title="Export group CSV" onClick={exportCsv}><Download size={17} /></button>}<button className="primary-button top-add" onClick={() => { if (!group) setModal('group'); else { setEditing(null); setModal('expense') } }}><Plus size={16} /> Add expense</button></div></header>
       {!group ? <EmptyGroups onCreate={() => setModal('group')} /> : <>
         <section className="page-heading"><div><p className="eyebrow">{group.category || 'GROUP LEDGER'} <span className="eyebrow-dot" /> {members.length} {members.length === 1 ? 'member' : 'members'}</p><h1>{view === 'overview' ? 'The group tab.' : view === 'expenses' ? 'Every expense.' : view === 'balances' ? 'Settle the tab.' : 'The paper trail.'}</h1><p className="heading-sub">{view === 'overview' ? 'Good company. Clear numbers. No awkward maths.' : view === 'balances' ? 'A few clean transfers, and you’re square.' : group.name}</p></div><button className="outline-button invite-button" onClick={copyInvite}><Plus size={15} /> Invite friends</button></section>
         {view === 'overview' && <><Overview total={totalSpend} expenses={expenses} balances={balances} debts={suggestions} categories={byCategory} members={members} splits={splits} onAdd={() => setModal('expense')} onAll={() => setView('expenses')} onBalances={() => setView('balances')} /><Analytics categories={byCategory} memberSpend={byMember} total={totalSpend} /></>}
         {view === 'expenses' && <ExpenseList expenses={expenses} members={members} payers={payers} onAdd={() => setModal('expense')} onEdit={(item) => { setEditing(item); setModal('expense') }} onDelete={(item) => void deleteExpense(item)} />}
         {view === 'balances' && <BalancesView balances={balances} debts={suggestions} simplified={simplified} setSimplified={setSimplified} onSettle={(from, to, amount) => { setSettle({ from, to, amount }); setModal('settle') }} />}
         {view === 'activity' && <ActivityView events={events} expenses={expenses} />}
-        <section className="member-strip"><div><span className="eyebrow">THE CREW</span><h2>In this group</h2></div><div className="member-pills">{members.map((member) => <span className="member-pill" key={member.id}><span className="member-dot">{member.display_name.slice(0, 1).toUpperCase()}</span>{member.display_name}{!member.user_id && <small> · invite pending</small>}</span>)}<button className="add-member-pill" onClick={() => setModal('member')}><Plus size={14} /> Add person</button></div></section>
+        <section className="member-strip"><div><span className="eyebrow">THE CREW</span><h2>In this group</h2>{currentMembership?.role === 'admin' && <button className="delete-group-button" onClick={() => setModal('delete-group')}><Trash2 size={13} /> Delete group</button>}</div><div className="member-pills">{members.map((member) => <span className="member-pill" key={member.id}><span className="member-dot">{member.display_name.slice(0, 1).toUpperCase()}</span>{member.display_name}{!member.user_id && <small> · invite pending</small>}</span>)}<button className="add-member-pill" onClick={() => setModal('member')}><Plus size={14} /> Add person</button></div></section>
       </>}
     </main>
     <nav className="mobile-nav" aria-label="Main navigation"><Nav active={view === 'overview'} icon={<Home size={19} />} label="Home" onClick={() => setView('overview')} /><Nav active={view === 'expenses'} icon={<Receipt size={19} />} label="Expenses" onClick={() => setView('expenses')} /><button className="mobile-add" aria-label="Add expense" onClick={() => group ? setModal('expense') : setModal('group')}><Plus size={22} /></button><Nav active={view === 'balances'} icon={<Wallet size={19} />} label="Balances" onClick={() => setView('balances')} /><Nav active={view === 'activity'} icon={<Activity size={19} />} label="Activity" onClick={() => setView('activity')} /></nav>
@@ -313,6 +346,8 @@ export default function App() {
     {modal === 'member' && <Dialog title="Add a friend" onClose={() => setModal(null)}><MemberForm busy={busy} setBusy={setBusy} onSubmit={addMember} /></Dialog>}
     {modal === 'expense' && <Dialog title={editing ? 'Edit expense' : 'Add an expense'} wide onClose={() => { setModal(null); setEditing(null) }}><ExpenseForm members={members} expense={editing} payers={payers.filter((item) => item.expense_id === editing?.id)} splits={splits.filter((item) => item.expense_id === editing?.id)} items={items.filter((item) => item.expense_id === editing?.id)} busy={busy} setBusy={setBusy} onSubmit={saveExpense} /></Dialog>}
     {modal === 'settle' && settle && <Dialog title="Settle up" onClose={() => setModal(null)}><SettleForm target={settle} busy={busy} setBusy={setBusy} onSubmit={createSettlement} /></Dialog>}
+    {modal === 'profile' && <Dialog title="Account settings" onClose={() => setModal(null)}><ProfileEditor profile={profile} busy={busy} setBusy={setBusy} onSubmit={saveProfile} /></Dialog>}
+    {modal === 'delete-group' && group && <Dialog title="Delete group" onClose={() => setModal(null)}><DeleteGroupForm groupName={group.name} busy={busy} setBusy={setBusy} onSubmit={deleteGroup} /></Dialog>}
     {toast && <div className={`toast ${toast.error ? 'error' : ''}`}><span>{toast.error ? <CircleHelp size={15} /> : <Check size={15} />}</span>{toast.text}<button onClick={() => setToast(null)} aria-label="Dismiss"><X size={15} /></button></div>}
   </div>
 }
@@ -323,6 +358,60 @@ function Nav({ active, icon, label, count, onClick }: { active: boolean; icon: R
 function Dialog({ title, children, onClose, wide = false }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
   useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }; window.addEventListener('keydown', close); return () => window.removeEventListener('keydown', close) }, [onClose])
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className={`modal ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}><div className="modal-heading"><div><span className="eyebrow">SPLITDUMB LEDGER</span><h2>{title}</h2></div><button className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={18} /></button></div>{children}</section></div>
+}
+function ProfileEditor({ profile, onSubmit, busy, setBusy }: { profile: Profile; onSubmit: (name: string, upi: string) => Promise<void>; busy: boolean; setBusy: (value: boolean) => void }) {
+  const [name, setName] = useState(profile.display_name)
+  const [upi, setUpi] = useState(profile.upi_id ?? '')
+  const [error, setError] = useState('')
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    const displayName = name.trim()
+    if (!displayName || displayName.length > 50) {
+      setError('Display name must be between 1 and 50 characters.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try { await onSubmit(displayName, upi) }
+    catch (caught) {
+      const backendMessage = typeof caught === 'object' && caught !== null && 'message' in caught && typeof caught.message === 'string' ? caught.message : null
+      setError(backendMessage ?? (caught instanceof Error ? caught.message : 'Could not update your profile.'))
+    } finally { setBusy(false) }
+  }
+  return <form className="modal-form" onSubmit={(event) => void submit(event)}>
+    <label htmlFor="account-display-name">Display name</label>
+    <input id="account-display-name" autoFocus required maxLength={50} value={name} onChange={(event) => setName(event.target.value)} placeholder="What should friends call you?" />
+    <label htmlFor="account-upi">UPI ID <span>OPTIONAL</span></label>
+    <input id="account-upi" maxLength={120} value={upi} onChange={(event) => setUpi(event.target.value)} placeholder="name@bank" />
+    <p className="field-note">Your name and UPI details update across your groups.</p>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <button className="primary-button full-button" disabled={busy}>{busy ? 'Saving…' : 'Save profile'} <Check size={15} /></button>
+  </form>
+}
+function DeleteGroupForm({ groupName, onSubmit, busy, setBusy }: { groupName: string; onSubmit: () => Promise<void>; busy: boolean; setBusy: (value: boolean) => void }) {
+  const [confirmation, setConfirmation] = useState('')
+  const [error, setError] = useState('')
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (confirmation !== groupName) {
+      setError('Type the group name exactly to confirm deletion.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try { await onSubmit() }
+    catch (caught) {
+      const backendMessage = typeof caught === 'object' && caught !== null && 'message' in caught && typeof caught.message === 'string' ? caught.message : null
+      setError(backendMessage ?? (caught instanceof Error ? caught.message : 'Could not delete the group.'))
+    } finally { setBusy(false) }
+  }
+  return <form className="modal-form" onSubmit={(event) => void submit(event)}>
+    <p className="delete-warning"><Trash2 size={17} /> This permanently deletes <strong>{groupName}</strong> and all its expenses, splits, settlements, and members. This can’t be undone.</p>
+    <label htmlFor="confirm-group-name">Type <strong>{groupName}</strong> to confirm</label>
+    <input id="confirm-group-name" autoFocus required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <button className="danger-button full-button" disabled={busy || confirmation !== groupName}>{busy ? 'Deleting…' : 'Delete permanently'} <Trash2 size={15} /></button>
+  </form>
 }
 function SetupScreen() {
   return <main className="setup-screen"><a className="brand" href="/"><span className="brand-mark">s.</span><span>split<span className="brand-light">Dumb</span></span></a><div className="setup-card"><span className="setup-icon"><Settings size={22} /></span><span className="eyebrow">ONE QUICK SETUP</span><h1>Connect your ledger.</h1><p>splitDumb keeps group data in your Supabase project. Add your project URL and anon key to the local environment, then restart Vite.</p><div className="env-lines"><code>VITE_SUPABASE_URL=https://...</code><code>VITE_SUPABASE_ANON_KEY=...</code></div><a href="https://supabase.com/dashboard" target="_blank" rel="noreferrer" className="primary-button">Open Supabase <ArrowRight size={15} /></a></div><p className="setup-foot"><ShieldCheck size={14} /> Your own database. No ads. No data resale.</p></main>
