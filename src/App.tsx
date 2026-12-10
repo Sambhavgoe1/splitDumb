@@ -185,13 +185,20 @@ export default function App() {
   }
   const createGroup = async (name: string, category: string, icon: string) => {
     if (!supabase || !user) return
-    const { data, error } = await supabase.from('groups').insert({ name: name.trim(), category, icon, invite_code: crypto.randomUUID().replaceAll('-', '').slice(0, 12), created_by: user.id }).select('*').single()
+    const { data: groupId, error } = await supabase.rpc('create_group_with_owner', {
+      p_name: name.trim(),
+      p_category: category,
+      p_icon: icon,
+      p_invite_code: crypto.randomUUID().replaceAll('-', '').slice(0, 12),
+    })
     if (error) throw error
-    const created = data as Group
-    const membership = await supabase.from('group_members').insert({ group_id: created.id, user_id: user.id, display_name: profile?.display_name ?? 'You', role: 'admin' })
-    if (membership.error) throw membership.error
+    const { data, error: groupError } = await supabase.from('groups').select('*').eq('id', groupId).single()
+    if (groupError) throw groupError
     await loadGroups(user)
-    setGroup(created); setView('overview'); setModal(null); tell('Your group is ready.')
+    setGroup(data as Group)
+    setView('overview')
+    setModal(null)
+    tell('Your group is ready.')
   }
   const addMember = async (name: string) => {
     if (!supabase || !group) return
@@ -394,7 +401,7 @@ function GroupForm({ onSubmit, busy, setBusy }: { onSubmit: (name: string, categ
   const [name, setName] = useState('')
   const [category, setCategory] = useState('Trip')
   const [error, setError] = useState('')
-  const submit = async (event: FormEvent) => { event.preventDefault(); setBusy(true); setError(''); const icon = category === 'Trip' ? '✈' : category === 'Home' ? '⌂' : category === 'Dinner' ? '◉' : '◎'; try { await onSubmit(name, category, icon) } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not create the group.') } finally { setBusy(false) } }
+  const submit = async (event: FormEvent) => { event.preventDefault(); setBusy(true); setError(''); const icon = category === 'Trip' ? '✈' : category === 'Home' ? '⌂' : category === 'Dinner' ? '◉' : '◎'; try { await onSubmit(name, category, icon) } catch (caught) { const backendMessage = typeof caught === 'object' && caught !== null && 'message' in caught && typeof caught.message === 'string' ? caught.message : null; setError(backendMessage ?? (caught instanceof Error ? caught.message : 'Could not create the group.')) } finally { setBusy(false) } }
   return <form className="modal-form" onSubmit={(event) => void submit(event)}><label htmlFor="group-name">Group name</label><input id="group-name" autoFocus required maxLength={60} placeholder="e.g. Goa weekend" value={name} onChange={(event) => setName(event.target.value)} /><label htmlFor="group-category">A little about it</label><select id="group-category" value={category} onChange={(event) => setCategory(event.target.value)}><option>Trip</option><option>Home</option><option>Dinner</option><option>Other</option></select><p className="field-note">Invite everyone now, or add placeholder members and log expenses first.</p>{error && <p className="form-error">{error}</p>}<button className="primary-button full-button" disabled={busy}>{busy ? 'Creating…' : 'Create group'} <ArrowRight size={16} /></button></form>
 }
 function MemberForm({ onSubmit, busy, setBusy }: { onSubmit: (name: string) => Promise<void>; busy: boolean; setBusy: (value: boolean) => void }) {
