@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
 import {
@@ -7,6 +7,7 @@ import {
   Wallet, X,
 } from 'lucide-react'
 import { calculateBalances, formatINR, simplifyDebts } from './lib/finance'
+import { createInviteUrl, getPendingInvite, PENDING_INVITE_KEY } from './lib/invites'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import type { ActivityEvent, Balance, Expense, ExpenseItem, ExpensePayer, ExpenseSplit, Group, GroupMember, Profile, Settlement, SplitMode } from './lib/types'
 
@@ -40,6 +41,8 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<Toast>(null)
   const [email, setEmail] = useState('')
+  const [pendingInvite, setPendingInvite] = useState<string | null>(() => getPendingInvite())
+  const processingInvite = useRef<string | null>(null)
 
   const tell = (text: string, error = false) => {
     setToast({ text, error })
@@ -146,30 +149,32 @@ export default function App() {
     }, [group, user])
 
   useEffect(() => {
-    const relativePath = window.location.pathname.startsWith(import.meta.env.BASE_URL)
-      ? window.location.pathname.slice(import.meta.env.BASE_URL.length)
-      : window.location.pathname.replace(/^\//, '')
-    const invite = relativePath.match(/^join\/([^/]+)\/?$/)
-    if (!invite || !user || !profile || !supabase) return
+    if (!pendingInvite || !user || !profile || !supabase || processingInvite.current === pendingInvite) return
     const client = supabase
-    let cancelled = false
+    processingInvite.current = pendingInvite
     const join = async () => {
       try {
-        const { data: joinedId, error } = await client.rpc('join_group_by_invite', { target_invite: invite[1] })
+        const { data: joinedId, error } = await client.rpc('join_group_by_invite', { target_invite: pendingInvite })
         if (error) throw error
         const { data: found, error: groupError } = await client.from('groups').select('*').eq('id', joinedId).single()
         if (groupError) throw groupError
-        if (cancelled) return
         const joined = found as Group
         await loadGroups(user)
         setGroup(joined)
-        window.history.replaceState({}, '', import.meta.env.BASE_URL)
         tell(`You joined ${joined.name}.`)
-      } catch (caught) { if (!cancelled) tell(caught instanceof Error ? caught.message : 'This invite link is invalid or expired.', true) }
+      } catch (caught) {
+        const message = typeof caught === 'object' && caught !== null && 'message' in caught && typeof caught.message === 'string'
+          ? caught.message
+          : caught instanceof Error ? caught.message : 'This invite link is invalid or expired.'
+        tell(message, true)
+      } finally {
+        try { window.localStorage.removeItem(PENDING_INVITE_KEY) } catch { /* Storage may be unavailable. */ }
+        processingInvite.current = null
+        setPendingInvite(null)
+      }
     }
     void join()
-    return () => { cancelled = true }
-  }, [user, profile])
+  }, [pendingInvite, user, profile])
 
   const balances = useMemo(() => calculateBalances(members, expenses, payers, splits, settlements), [members, expenses, payers, splits, settlements])
   const suggestions = useMemo(() => simplifyDebts(balances), [balances])
@@ -271,7 +276,7 @@ export default function App() {
   }
   const copyInvite = () => {
     if (!group) return
-    void navigator.clipboard.writeText(`${window.location.origin}${import.meta.env.BASE_URL}join/${group.invite_code}`).then(() => tell('Invite link copied.')).catch(() => tell('Could not access the clipboard.', true))
+    void navigator.clipboard.writeText(createInviteUrl(window.location.origin, group.invite_code)).then(() => tell('Invite link copied.')).catch(() => tell('Could not access the clipboard.', true))
   }
   const signOut = async () => { await supabase?.auth.signOut() }
 

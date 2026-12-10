@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import './auth.css'
 import App from './App.tsx'
+import { capturePendingInvite } from './lib/invites'
+
+capturePendingInvite()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
