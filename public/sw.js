@@ -1,5 +1,6 @@
 const CACHE_NAME = 'splitdumb-shell-v1'
-const SHELL_URLS = ['/', '/manifest.json', '/icon.svg']
+const APP_ROOT = new URL('./', self.registration.scope).toString()
+const SHELL_URLS = ['.', 'manifest.json', 'icon.svg'].map((path) => new URL(path, APP_ROOT).toString())
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_URLS)))
@@ -21,9 +22,9 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).then((response) => {
       const copy = response.clone()
-      void caches.open(CACHE_NAME).then((cache) => cache.put('/', copy))
+      void caches.open(CACHE_NAME).then((cache) => cache.put(APP_ROOT, copy))
       return response
-    }).catch(() => caches.match('/')))
+    }).catch(() => caches.match(APP_ROOT)))
     return
   }
 

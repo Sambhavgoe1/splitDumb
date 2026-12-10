@@ -146,7 +146,10 @@ export default function App() {
     }, [group, user])
 
   useEffect(() => {
-    const invite = window.location.pathname.match(/^\/join\/([^/]+)\/?$/)
+    const relativePath = window.location.pathname.startsWith(import.meta.env.BASE_URL)
+      ? window.location.pathname.slice(import.meta.env.BASE_URL.length)
+      : window.location.pathname.replace(/^\//, '')
+    const invite = relativePath.match(/^join\/([^/]+)\/?$/)
     if (!invite || !user || !profile || !supabase) return
     const client = supabase
     let cancelled = false
@@ -160,7 +163,7 @@ export default function App() {
         const joined = found as Group
         await loadGroups(user)
         setGroup(joined)
-        window.history.replaceState({}, '', '/')
+        window.history.replaceState({}, '', import.meta.env.BASE_URL)
         tell(`You joined ${joined.name}.`)
       } catch (caught) { if (!cancelled) tell(caught instanceof Error ? caught.message : 'This invite link is invalid or expired.', true) }
     }
@@ -261,7 +264,7 @@ export default function App() {
   }
   const copyInvite = () => {
     if (!group) return
-    void navigator.clipboard.writeText(`${window.location.origin}/join/${group.invite_code}`).then(() => tell('Invite link copied.')).catch(() => tell('Could not access the clipboard.', true))
+    void navigator.clipboard.writeText(`${window.location.origin}${import.meta.env.BASE_URL}join/${group.invite_code}`).then(() => tell('Invite link copied.')).catch(() => tell('Could not access the clipboard.', true))
   }
   const signOut = async () => { await supabase?.auth.signOut() }
 
@@ -272,7 +275,9 @@ export default function App() {
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <a className="brand" href="/"><span className="brand-mark">s.</span><span>split<span className="brand-light">Dumb</span></span></a>
+      <a className="brand" href={import.meta.env.BASE_URL}>
+        <span className="brand-mark">s.</span><span>split<span className="brand-light">Dumb</span></span>
+      </a>
       <button className="group-switcher" onClick={() => setGroup(groups[0] ?? null)}><span className="group-avatar">{group?.icon ?? '◎'}</span><span className="group-switcher-label"><small>WORKSPACE</small><strong>{group?.name ?? 'Your groups'}</strong></span><ChevronDown size={16} /></button>
       <div className="side-label">MENU</div>
       <nav className="desktop-nav"><Nav active={view === 'overview'} icon={<Home size={17} />} label="Overview" onClick={() => setView('overview')} /><Nav active={view === 'expenses'} icon={<Receipt size={17} />} label="Expenses" count={expenses.length} onClick={() => setView('expenses')} /><Nav active={view === 'balances'} icon={<Wallet size={17} />} label="Balances" onClick={() => setView('balances')} /><Nav active={view === 'activity'} icon={<Activity size={17} />} label="Activity" onClick={() => setView('activity')} /></nav>
@@ -312,9 +317,12 @@ function SetupScreen() {
 }
 function AuthScreen({ email, setEmail, busy, setBusy, tell }: { email: string; setEmail: (value: string) => void; busy: boolean; setBusy: (value: boolean) => void; tell: (text: string, error?: boolean) => void }) {
   const [sent, setSent] = useState(false)
-  const sendLink = async (event: FormEvent) => { event.preventDefault(); if (!supabase) return; setBusy(true); const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: window.location.origin } }); setBusy(false); if (error) tell(error.message, true); else setSent(true) }
-  const google = async () => { if (!supabase) return; setBusy(true); const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } }); if (error) { tell(error.message, true); setBusy(false) } }
-  return <main className="auth-screen"><div className="auth-aside"><a className="brand" href="/"><span className="brand-mark">s.</span><span>split<span className="brand-light">Dumb</span></span></a><div className="auth-statement"><span className="eyebrow">GOOD TIMES, CLEAR TABS</span><h1>Friends first.<br /><em>Maths sorted.</em></h1><p>A lighter way to split trips, dinners, rent and everything in between.</p><div className="auth-aside-note"><span>FREE FOREVER</span><span>NO ADS, NO NOISE</span><span>INR, BY DEFAULT</span></div></div><div className="auth-aside-doodle">01 <span>∞</span> 02</div></div><section className="auth-form-side"><div className="auth-form-wrap"><span className="eyebrow">YOUR ACCOUNT, YOUR CALL</span><h2>{sent ? 'Check your inbox.' : 'Welcome to the group.'}</h2><p>{sent ? `We sent a sign-in link to ${email}. It’s safe to close this tab after you’re in.` : 'Sign in to pick up where the good times left off.'}</p>{!sent && <><button className="oauth-button" onClick={() => void google()} disabled={busy}><span className="google-glyph">G</span> Continue with Google</button><div className="form-divider"><span />or use email<span /></div><form onSubmit={(event) => void sendLink(event)}><label htmlFor="auth-email">Email address</label><input id="auth-email" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} /><button className="primary-button full-button" disabled={busy}>{busy ? 'Sending link…' : 'Email me a sign-in link'} <ArrowRight size={16} /></button></form></>}<small className="auth-privacy"><ShieldCheck size={14} /> No passwords to remember. No ads, ever.</small></div></section></main>
+  const redirectUrl = `${window.location.origin}${import.meta.env.BASE_URL}`
+  const sendLink = async (event: FormEvent) => { event.preventDefault(); if (!supabase) return; setBusy(true); const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: redirectUrl } }); setBusy(false); if (error) tell(error.message, true); else setSent(true) }
+  const google = async () => { if (!supabase) return; setBusy(true); const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirectUrl } }); if (error) { tell(error.message, true); setBusy(false) } }
+  return <main className="auth-screen"><div className="auth-aside"><a className="brand" href={import.meta.env.BASE_URL}>
+    <span className="brand-mark">s.</span><span>split<span className="brand-light">Dumb</span></span>
+  </a><div className="auth-statement"><span className="eyebrow">GOOD TIMES, CLEAR TABS</span><h1>Friends first.<br /><em>Maths sorted.</em></h1><p>A lighter way to split trips, dinners, rent and everything in between.</p><div className="auth-aside-note"><span>FREE FOREVER</span><span>NO ADS, NO NOISE</span><span>INR, BY DEFAULT</span></div></div><div className="auth-aside-doodle">01 <span>∞</span> 02</div></div><section className="auth-form-side"><div className="auth-form-wrap"><span className="eyebrow">YOUR ACCOUNT, YOUR CALL</span><h2>{sent ? 'Check your inbox.' : 'Welcome to the group.'}</h2><p>{sent ? `We sent a sign-in link to ${email}. It’s safe to close this tab after you’re in.` : 'Sign in to pick up where the good times left off.'}</p>{!sent && <><button className="oauth-button" onClick={() => void google()} disabled={busy}><span className="google-glyph">G</span> Continue with Google</button><div className="form-divider"><span />or use email<span /></div><form onSubmit={(event) => void sendLink(event)}><label htmlFor="auth-email">Email address</label><input id="auth-email" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} /><button className="primary-button full-button" disabled={busy}>{busy ? 'Sending link…' : 'Email me a sign-in link'} <ArrowRight size={16} /></button></form></>}<small className="auth-privacy"><ShieldCheck size={14} /> No passwords to remember. No ads, ever.</small></div></section></main>
 }
 function ProfileSetup({ onSave, busy, setBusy }: { onSave: (name: string, upi: string) => Promise<void>; busy: boolean; setBusy: (value: boolean) => void }) {
   const [name, setName] = useState('')
