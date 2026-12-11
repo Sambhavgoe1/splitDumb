@@ -33,7 +33,7 @@ export default function App() {
   const [settlements, setSettlements] = useState<Settlement[]>([])
   const [events, setEvents] = useState<ActivityEvent[]>([])
   const [view, setView] = useState<View>('overview')
-  const [modal, setModal] = useState<'group' | 'member' | 'expense' | 'settle' | 'profile' | 'delete-group' | null>(null)
+  const [modal, setModal] = useState<'group' | 'groups' | 'member' | 'expense' | 'settle' | 'profile' | 'delete-group' | null>(null)
   const [editing, setEditing] = useState<Expense | null>(null)
   const [settle, setSettle] = useState<{ from: Balance; to: Balance; amount: number } | null>(null)
   const [simplified, setSimplified] = useState(true)
@@ -331,7 +331,16 @@ export default function App() {
       <div className="sidebar-spacer" /><div className="sidebar-bottom"><div className="profile-row"><span className="avatar">{profile.display_name.slice(0, 1).toUpperCase()}</span><div><strong>{profile.display_name}</strong><small>{profile.upi_id || user.email}</small></div><button title="Sign out" onClick={() => void signOut()}><LogOut size={16} /></button></div><div className="free-note"><ShieldCheck size={14} /> Ad-free, always.</div></div>
     </aside>
     <main className="main-area">
-      <header className="topbar"><div className="breadcrumb"><span>splitDumb</span><ArrowRight size={13} /><strong>{group?.name ?? 'Groups'}</strong></div><div className="topbar-actions"><button className="icon-button" title="Account settings" aria-label="Account settings" onClick={() => setModal('profile')}><Settings size={17} /></button>{group && <button className="icon-button" title="Copy group invite link" onClick={copyInvite}><Globe2 size={17} /></button>}{group && <button className="icon-button" title="Export group CSV" onClick={exportCsv}><Download size={17} /></button>}<button className="primary-button top-add" onClick={() => { if (!group) setModal('group'); else { setEditing(null); setModal('expense') } }}><Plus size={16} /> Add expense</button></div></header>
+      <header className="topbar">
+        <div className="breadcrumb"><span>splitDumb</span><ArrowRight size={13} /><strong>{group?.name ?? 'Groups'}</strong></div>
+        <div className="topbar-actions">
+          <button className="icon-button mobile-groups-button" title="Manage groups" aria-label="Manage groups" onClick={() => setModal('groups')}><ChevronDown size={17} /></button>
+          <button className="icon-button" title="Account settings" aria-label="Account settings" onClick={() => setModal('profile')}><Settings size={17} /></button>
+          {group && <button className="icon-button" title="Copy group invite link" onClick={copyInvite}><Globe2 size={17} /></button>}
+          {group && <button className="icon-button" title="Export group CSV" onClick={exportCsv}><Download size={17} /></button>}
+          <button className="primary-button top-add" onClick={() => { if (!group) setModal('group'); else { setEditing(null); setModal('expense') } }}><Plus size={16} /> Add expense</button>
+        </div>
+      </header>
       {!group ? <EmptyGroups onCreate={() => setModal('group')} /> : <>
         <section className="page-heading"><div><p className="eyebrow">{group.category || 'GROUP LEDGER'} <span className="eyebrow-dot" /> {members.length} {members.length === 1 ? 'member' : 'members'}</p><h1>{view === 'overview' ? 'The group tab.' : view === 'expenses' ? 'Every expense.' : view === 'balances' ? 'Settle the tab.' : 'The paper trail.'}</h1><p className="heading-sub">{view === 'overview' ? 'Good company. Clear numbers. No awkward maths.' : view === 'balances' ? 'A few clean transfers, and you’re square.' : group.name}</p></div><button className="outline-button invite-button" onClick={copyInvite}><Plus size={15} /> Invite friends</button></section>
         {view === 'overview' && <><Overview total={totalSpend} expenses={expenses} balances={balances} debts={suggestions} categories={byCategory} members={members} splits={splits} onAdd={() => setModal('expense')} onAll={() => setView('expenses')} onBalances={() => setView('balances')} /><Analytics categories={byCategory} memberSpend={byMember} total={totalSpend} /></>}
@@ -348,6 +357,7 @@ export default function App() {
     {modal === 'settle' && settle && <Dialog title="Settle up" onClose={() => setModal(null)}><SettleForm target={settle} busy={busy} setBusy={setBusy} onSubmit={createSettlement} /></Dialog>}
     {modal === 'profile' && <Dialog title="Account settings" onClose={() => setModal(null)}><ProfileEditor profile={profile} busy={busy} setBusy={setBusy} onSubmit={saveProfile} /></Dialog>}
     {modal === 'delete-group' && group && <Dialog title="Delete group" onClose={() => setModal(null)}><DeleteGroupForm groupName={group.name} busy={busy} setBusy={setBusy} onSubmit={deleteGroup} /></Dialog>}
+    {modal === 'groups' && <Dialog title="Your groups" onClose={() => setModal(null)}><MobileGroups groups={groups} activeId={group?.id} onSelect={(item) => { setGroup(item); setView('overview'); setModal(null) }} onCreate={() => setModal('group')} /></Dialog>}
     {toast && <div className={`toast ${toast.error ? 'error' : ''}`}><span>{toast.error ? <CircleHelp size={15} /> : <Check size={15} />}</span>{toast.text}<button onClick={() => setToast(null)} aria-label="Dismiss"><X size={15} /></button></div>}
   </div>
 }
@@ -596,4 +606,11 @@ function ActivityView({ events, expenses }: { events: ActivityEvent[]; expenses:
 }
 function EmptyState({ title, detail, action, onAction }: { title: string; detail: string; action?: string; onAction?: () => void }) {
   return <div className="empty-state"><span className="empty-state-icon"><Receipt size={20} /></span><strong>{title}</strong><p>{detail}</p>{action && onAction && <button className="text-action" onClick={onAction}>{action} <ArrowRight size={14} /></button>}</div>
+}
+function MobileGroups({ groups, activeId, onSelect, onCreate }: { groups: Group[]; activeId?: string; onSelect: (group: Group) => void; onCreate: () => void }) {
+  return <div className="mobile-groups-panel">
+    <div className="mobile-group-list">{groups.map((item) => <button key={item.id} className={`mobile-group-item ${item.id === activeId ? 'selected' : ''}`} onClick={() => onSelect(item)}><span className="mobile-group-avatar">{item.icon || '◌'}</span><span><strong>{item.name}</strong><small>{item.category || 'Group ledger'}</small></span>{item.id === activeId && <Check size={16} />}</button>)}</div>
+    {!groups.length && <p className="mobile-groups-empty">You don’t have any groups yet. Create one to start sharing expenses.</p>}
+    <button className="primary-button full-button" onClick={onCreate}><Plus size={16} /> Create group</button>
+  </div>
 }
