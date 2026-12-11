@@ -249,6 +249,7 @@ create policy "Admins add members and creators add themselves" on public.group_m
 );
 create policy "Admins update group roster" on public.group_members for update to authenticated using (public.is_group_admin(group_id)) with check (public.is_group_admin(group_id));
 create policy "Admins remove members" on public.group_members for delete to authenticated using (public.is_group_admin(group_id));
+create policy "Members leave groups" on public.group_members for delete to authenticated using (user_id = auth.uid());
 
 create policy "Members read expenses" on public.expenses for select to authenticated using (public.is_group_member(group_id));
 create policy "Members create expenses" on public.expenses for insert to authenticated with check (public.is_group_member(group_id) and created_by = auth.uid() and updated_by = auth.uid());
